@@ -1,0 +1,158 @@
+seed: 42
+
+mode: train                      # Preset for the run [debug, profile, overfit, train]. If mode is omitted or invalid, the configuration is used as-is.
+output_dir: "./outputs"
+experiment: my_experiment
+run_id: unet                     # if set to None, it defaults to `datetime.now().strftime("%Y-%m-%d_%Hh%Mm%Ss")`
+ckpt_path: null
+
+data_path: "./data/BraTS2020_TrainingData/MICCAI_BraTS2020_TrainingData"
+train_size: 0.8
+
+train_transforms:
+  src.transforms.ToTensor:
+    dtype: torch.float32
+  src.transforms.CropSlice:
+    start: 22
+    end: 122
+  src.transforms.Resize:
+    size: !tuple (128, 128)
+  src.transforms.min_max_scaler: {}
+
+val_transforms:
+  src.transforms.ToTensor:
+    dtype: torch.float32
+  src.transforms.CropSlice:
+    start: 22
+    end: 122
+  src.transforms.Resize:
+    size: !tuple (128, 128)
+  src.transforms.min_max_scaler: {}
+
+train_loader:
+  batch_size: 2
+  num_workers: 2
+  shuffle: True
+  pin_memory: True
+  drop_last: False
+  persistent_workers: True
+
+val_loader:
+  batch_size: 1
+  num_workers: 2
+  shuffle: False
+  pin_memory: True
+  drop_last: False
+  persistent_workers: True
+
+model:
+  name: UNet
+  params:
+    n_classes: 4
+    in_channels: 2
+    mid_channels: [32, 64, 128, 256, 512]
+    kernel_size: 3
+    max_pool_kernel_size: 2
+    up_kernel_size: 2
+    up_stride: 2
+    dropout_p: 0.2
+
+compile:
+  disable: True             # turn torch.compile into a no-op for testing.
+  fullgraph: False          # torch.compile attempts to discover compileable regions in the function that it will optimize. If True, then we require that the entire function be capturable into a single graph. If this is not possible (that is, if there are graph breaks), then this will raise an error.
+  mode: default             # can be either “default”, “reduce-overhead”, “max-autotune” or “max-autotune-no-cudagraphs”.
+
+loss:
+  name: CrossEntropyLoss
+  params: {}
+
+eval_metric:
+  name: DiceScore
+  params:
+    num_classes: 4
+    input_format: index
+
+optimizer:
+  name: Adam
+  params:
+    lr: 0.001
+
+scheduler:
+  name: ReduceLROnPlateau
+  params:
+    mode: 'min'
+    factor: 0.2
+    patience: 2
+    min_lr: 1.e-6
+
+trainer:
+  max_epochs: 200
+  check_val_every_n_epoch: 5
+  log_every_n_steps: 10           # batch steps
+  gradient_clip_val: 0.1          # gradient clipping max norm (avoid exploding gradient)
+  gradient_clip_algorithm: norm   # The gradient clipping algorithm to use. Pass gradient_clip_algorithm="value" to clip by value, and gradient_clip_algorithm="norm" to clip by norm. By default it will be set to "norm".
+  accumulate_grad_batches: 1      # Accumulates gradients over k batches before stepping the optimizer. Default: 1.
+  # ----------------------------------------------------------------------------------------------------
+  fast_dev_run: False             # Runs n if set to n (int) else 1 if set to True batch(es) of train, val and test to find any bugs (ie: a sort of unit test). Default: False.
+  overfit_batches: 0.0            # Overfit a fraction of training/validation data (float) or a set number of batches (int). Default: 0.0.
+  detect_anomaly: False           # Enable anomaly detection for the autograd engine. Default: False.
+  barebones: False                # Whether to run in “barebones mode”, where all features that may impact raw speed are disabled. This is meant for analyzing the Trainer overhead and is discouraged during regular training runs. Must set fast_dev_run=False, log_every_n_steps=null, and with_profiler=False.
+  # ----------------------------------------------------------------------------------------------------
+  max_time: null                  # Stop training after this amount of time has passed. Disabled by default (None). The time duration can be specified in the format DD:HH:MM:SS (days, hours, minutes seconds), as a datetime.timedelta, or a dictionary with keys that will be passed to datetime.timedelta.
+  accelerator: auto
+  devices: auto # [0]
+  num_nodes: 1                    # Number of GPU nodes for distributed training. Default: 1.
+  strategy: auto
+  enable_checkpointing: True
+
+checkpoint:
+  save_top_k: 1               # the best k models according to the quantity monitored will be saved. By default, checkpointing is run at the end of the validation.
+  save_last: True             # save the last checkpoint when training ends.
+  monitor: val_dice           # every metric logged with `log()` or `log_dict()` is a candidate for the monitor key.
+  mode: max                   # the decision to overwrite the current save file is made based on either the maximization or the minimiztation of the monitored quantity.
+
+lr_monitor:
+  enable: True
+  params:
+    logging_interval: null      # set to 'epoch' or 'step' to log lr of all optimizers at the same interval, set to None to log at individual interval according to the interval key of each scheduler. Defaults to None.
+    log_momentum: False         # option to also log the momentum values of the optimizer, if the optimizer has the momentum or betas attribute. Defaults to False.
+    log_weight_decay: False     # option to also log the weight decay values of the optimizer. Defaults to False.
+
+early_stopping:
+  enable: False
+  params:
+    monitor: val_loss                 # quantity to be monitored.
+    min_delta: 0.0                    # minimum change in the monitored quantity to qualify as an improvement, i.e. an absolute change of less than or equal to min_delta, will count as no improvement.
+    patience: 3                       # number of checks with no improvement after which training will be stopped. Note that the patience parameter counts the number of validation checks with no improvement, and not the number of training epochs.
+    verbose: True
+    mode: 'min'                       # one of 'min', 'max'. In 'min' mode, training will stop when the quantity monitored has stopped decreasing and in 'max' mode it will stop when the quantity monitored has stopped increasing.
+    strict: True                      # whether to crash the training if monitor is not found in the validation metrics.
+    check_finite: True                # When set True, stops training when the monitor becomes NaN or infinite.
+    stopping_threshold: null          # Stop training immediately once the monitored quantity reaches this threshold.
+    divergence_threshold: null        # Stop training as soon as the monitored quantity becomes worse than this threshold.
+    check_on_train_epoch_end: False   # whether to run early stopping at the end of the training epoch. If this is False, then the check runs at the end of the validation.
+    log_rank_zero_only: False         # When set True, logs the status of the early stopping callback only for rank 0 process.
+
+profiler:                       # use along with fast_dev_run = skip_first + repeat * (wait + warmup + active) to avoid the full training process.
+  enable: False
+  params:
+    row_limit: 50               # limit the number of rows in a table, -1 is a special value that removes the limit completely.
+    sort_by_key: cpu_time_total
+    group_by_input_shapes: True # adds an "Input Shapes" column to the summary table.
+    table_kwargs:
+      max_src_column_width: 100
+      max_name_column_width: 100
+    # ----------------------------------------------------------------------------------------------------
+    record_shapes: True     # whether to record shapes of the operator inputs.
+    profile_memory: True    # whether to report amount of memory consumed (allocation and deallocation) by model's Tensors.
+    with_stack: True        # record source information (file and line number) for the ops.
+    with_flops: True        # use formula to estimate the FLOPs (floating point operations) of specific operators (matrix multiplication and 2D convolution).
+    with_modules: False     # record module hierarchy (including function names). Only supported for TorchScript models.
+  schedule_params:
+    skip_first: 1           # skip profiling the first batch.
+    wait: 1
+    warmup: 1
+    repeat: 1               # if > 0, the profiler will cycle through the wait, warmup, and active phases that many times. If = 0, the profiler will continue cycling through these phases indefinitely until the profiling is manually stopped or the training / validation process ends.
+    active: 2
+
+hparams: ["model", "train_transforms", "loss", "optimizer", "scheduler", "seed"]

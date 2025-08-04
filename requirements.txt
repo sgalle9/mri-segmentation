@@ -1,0 +1,10 @@
+einops
+lightning
+matplotlib
+nibabel
+notebook
+numpy
+tensorboard
+torch
+torchmetrics
+torchvision

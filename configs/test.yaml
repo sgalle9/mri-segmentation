@@ -1,0 +1,23 @@
+model_checkpoint: "./outputs/my_experiment/unet/checkpoints/last.ckpt"
+train_config_path: "./outputs/my_experiment/unet/config.yaml"                   # configuration from the training run that produced the loaded checkpoint.
+
+input_dir: "./data/BraTS2020_ValidationData/MICCAI_BraTS2020_ValidationData"    # path where the input images are stored.
+output_dir: "./data/BraTS2020_ValidationData/MICCAI_BraTS2020_ValidationData"   # path where the predicted segmentation masks will be stored.
+
+test_transforms:
+  src.transforms.ToTensor:
+    dtype: torch.float32
+  src.transforms.Resize:
+    size: !tuple (128, 128)
+  src.transforms.min_max_scaler: {}
+
+test_loader:
+  batch_size: 1
+  num_workers: 1
+  pin_memory: True
+  drop_last: False
+
+compile:
+  disable: True             # turn torch.compile into a no-op for testing.
+  fullgraph: False          # torch.compile attempts to discover compileable regions in the function that it will optimize. If True, then we require that the entire function be capturable into a single graph. If this is not possible (that is, if there are graph breaks), then this will raise an error.
+  mode: default             # can be either “default”, “reduce-overhead”, “max-autotune” or “max-autotune-no-cudagraphs”.
